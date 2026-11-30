@@ -39,6 +39,10 @@
     "local-l-3d-demos": {
       "author": "本地用户请求（会话 2026-11-27）",
       "description": "为 L 系列中依赖真 3D/PBR/空间镜头的条目另建独立 three.js 演示工程（three-demos/，不替换挑选器内 Canvas 2D 示意）；修复 L36 蓝图渐变 non-finite 报错，并在公共 glowDot 加非有限值兜底。"
+    },
+    "local-style-visual-rework": {
+      "author": "本地用户请求（OpenClaw 会话 2026-11-28）",
+      "description": "对 10 条视觉不过关/待补救的参考实现（C1、L18、L19、K18、K19、L20、Z1、Z2、Z13、Z15）按提示词与静帧重做绘制函数：渲染帧与静帧比对迭代，修复墨团破碎、错误色块、场景空洞等问题；仅更新各条 .md 文末代码块与 参考实现.js 对应函数。"
     }
   },
   "modified": {
@@ -176,9 +180,9 @@
     },
     "风格提示词/K_卡通画风/K18_水彩.md": {
       "original_sha256": "d137987a34cc918a4a8fcaf92f91bd2f1764a728ca0cc7555d920b32d57a56c7",
-      "sha256": "5e1a21fbcf4fa3f19c355dec9621ae7c0c604b707ae0ffbecf830632f5c2ede6",
-      "contribution": "local-k-examples",
-      "reason": "按 A-G 代码样片格式追加参考实现示例代码（S.K 绘制函数）；原提示词正文未改动。"
+      "sha256": "65719cd2d290273cb80901b332e14e99bc927eabda821713fdedd65c1d6a33c1",
+      "contribution": "local-style-visual-rework",
+      "reason": "2026-11-28：按提示词与静帧视觉重做参考实现（渲染→目检→迭代），替换旧绘制函数。"
     },
     "风格提示词/K_卡通画风/K19_厚涂.md": {
       "original_sha256": "9fc0bdbccae55aae6b05d51e62870ab749edcecd707cc69161166f505cc641db",
@@ -626,9 +630,9 @@
     },
     "风格提示词/Z_中国风/Z15_温暖水彩科普卡.md": {
       "original_sha256": "66b88cd9007f087d5a77365f689463d3ef452189681092983ca01004e4903f77",
-      "sha256": "75283f7b586f9b59908404b126cbeac8d9b034d3b631fc518a63dd95fb0cdbf2",
-      "contribution": "local-mz-examples",
-      "reason": "按 A-G/K/H 惯例在文末补充参考实现 S.Z15 的代码块；提示词原文未动。"
+      "sha256": "9ba0a1107e4ffdd5320da1c0f4553b7b7d28b28390957ebf9beeaec8009da0b3",
+      "contribution": "local-style-visual-rework",
+      "reason": "2026-11-28：按提示词与静帧视觉重做参考实现（渲染→目检→迭代），替换旧绘制函数。"
     },
     "风格提示词/Z_中国风/Z1_水墨.md": {
       "original_sha256": "c68629e044322080de60c127a780e8d8a25b6abbcd0a235345520b77459831f1",
@@ -794,9 +798,9 @@
     },
     "风格提示词/L_Lemo-Opuscar/L18_水彩笔刷.md": {
       "original_sha256": "1991762f2d516f81ea03fb2816aaa97a1236914d90b81038f7e8b498a9e48888",
-      "sha256": "a70b458cdc63c40bf995661bf3e4c269e69889b7dc4454d7ec514f5408fc2348",
-      "contribution": "local-l-examples",
-      "reason": "2026-11-26：为 L 系列 59 条补充参考实现（S.L1–S.L59），各条 .md 文末追加代码块并打包进 参考实现.js；提示词原文未动。"
+      "sha256": "6f0c75a1d1befce1e7f89ab74edd5457cc1bc95798551f12fc723a232a87149a",
+      "contribution": "local-style-visual-rework",
+      "reason": "2026-11-28：按提示词与静帧视觉重做参考实现（渲染→目检→迭代），替换旧绘制函数。"
     },
     "风格提示词/L_Lemo-Opuscar/L19_中国水墨.md": {
       "original_sha256": "837117d24d623366289226490228fa847fe923138898190fb356ce164f980fdd",
@@ -1043,6 +1047,12 @@
       "sha256": "3a066221a8f332e99121bc01c95deeebc2c480d871e6886d1907e1e191b47c88",
       "contribution": "local-l-examples",
       "reason": "2026-11-26：为 L 系列 59 条补充参考实现（S.L1–S.L59），各条 .md 文末追加代码块并打包进 参考实现.js；提示词原文未动。"
+    },
+    "风格提示词/A-G_代码样片/C1_水墨晕开.md": {
+      "original_sha256": "acebaa23c8f14b1507e01ea4fbc7843d3951503acc0afd4a8494507a77f0e348",
+      "sha256": "939277acb67e43640046bdc1e9fec40e9ad5679901adac5d01c42b86a7a4c7cf",
+      "reason": "2026-11-28：按提示词与静帧视觉重做参考实现（渲染→目检→迭代），替换旧绘制函数。",
+      "contribution": "local-style-visual-rework"
     }
   },
   "added": {
@@ -1062,9 +1072,9 @@
       "reason": "社区新增风格参考说明卡，非原素材包自带静帧。"
     },
     "参考实现.js": {
-      "sha256": "ed06958cb89159e72c82c34b2ad6a6abaf6ca6021b229461961f33170ee5f6a7",
-      "contribution": "local-l-3d-demos",
-      "reason": "由素材库 .md 的参考实现自动打包生成，供风格挑选器离线动态预览；随 .md 更新重新生成；2026-11-24：补 SERIF/PARENT 常量，并新增 M/Z 55 个参考实现。；2026-11-26：offscreen 兜底 dpr=1，修复 B1/C1/D1/E2 离屏 0×0 导致动态预览空白。；2026-11-26：补写 S.B3 粒子聚形参考实现；offscreen 兜底 dpr=1。；2026-11-26：新增 L 系列 59 个参考实现。；2026-11-26：新增 L 系列 59 个参考实现；补 roundRect 兼容垫片。；2026-11-27：glowDot 非有限值兜底；修复 S.L36 热点取到 poly 数组导致 createRadialGradient non-finite。"
+      "sha256": "f76e03db06fc71d784b0851d9a4d3576c840773d7c17fb21c8cefff017a8c99c",
+      "contribution": "local-style-visual-rework",
+      "reason": "由素材库 .md 的参考实现自动打包生成，供风格挑选器离线动态预览；随 .md 更新重新生成；2026-11-24：补 SERIF/PARENT 常量，并新增 M/Z 55 个参考实现。；2026-11-26：offscreen 兜底 dpr=1，修复 B1/C1/D1/E2 离屏 0×0 导致动态预览空白。；2026-11-26：补写 S.B3 粒子聚形参考实现；offscreen 兜底 dpr=1。；2026-11-26：新增 L 系列 59 个参考实现。；2026-11-26：新增 L 系列 59 个参考实现；补 roundRect 兼容垫片。；2026-11-27：glowDot 非有限值兜底；修复 S.L36 热点取到 poly 数组导致 createRadialGradient non-finite。；2026-11-28：按提示词与静帧视觉重做参考实现（渲染→目检→迭代），替换旧绘制函数。"
     },
     "风格提示词/H_现成版式/H10_Creative Mode.jpg": {
       "sha256": "9fbf15088cf58d4a21fa2e36b5be1eb402fee7b6550ca0a16a50f93df643c703",

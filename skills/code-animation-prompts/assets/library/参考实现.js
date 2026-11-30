@@ -274,21 +274,92 @@ S.B5 = (c, w, h, t, s) => {
 };
 
 // ---- C1 ----
+// C1 水墨晕开 — 重做 2026-11-28（v4）：高斯墨云精灵（有机洇散+水痕边），替代机械径向圆斑
 S.C1 = (c, w, h, t, s, dpr) => {
   if (!s.init) {
-    s.init = 1; s.paper = paperTex(w, h, dpr, '#e9e2d2', 21); const r = rng(23);
-    s.blobs = [[.3, .45, .26, .2], [.62, .38, .2, 1.5], [.48, .66, .16, 3.0], [.78, .62, .12, 4.2]].map(([x, y, R, t0]) => ({ x, y, R, t0, k: Array.from({ length: 16 }, () => [(r() - .5) * .5, (r() - .5) * .5, .4 + r() * .6]) }));
+    s.init = 1;
+    const pr = rng(21);
+    // 宣纸：暖米白 + 细颗粒 + 大面陈色不匀
+    const [pc, px] = offscreen(w, h, dpr || 1);
+    px.fillStyle = '#eae3d2'; px.fillRect(0, 0, w, h);
+    for (let i = 0; i < w * h / 26; i++) {
+      px.fillStyle = pr() < .5 ? 'rgba(122,96,58,.05)' : 'rgba(255,252,240,.07)';
+      px.fillRect(pr() * w, pr() * h, 1, 1);
+    }
+    for (let i = 0; i < 34; i++) {
+      const mx = pr() * w, my = pr() * h, mr = (0.1 + pr() * .25) * Math.min(w, h);
+      const g = px.createRadialGradient(mx, my, 0, mx, my, mr);
+      g.addColorStop(0, `rgba(${pr() < .5 ? '150,124,86' : '255,250,236'},${.016 + pr() * .022})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      px.fillStyle = g; px.beginPath(); px.arc(mx, my, mr, 0, TAU); px.fill();
+    }
+    s.paper = pc;
+    const r = rng(23);
+    // 4 团墨（静帧坐标归一化）：左密右疏、左大右小
+    s.blobs = [
+      { x: .30, y: .47, R: .180, t0: 0.0 },
+      { x: .472, y: .63, R: .115, t0: 0.9 },
+      { x: .607, y: .38, R: .105, t0: 2.0 },
+      { x: .78, y: .605, R: .048, t0: 3.2 },
+    ];
+    // 每团预生成 512px 墨云精灵：高斯分布软点云 + 边缘水痕
+    for (const b of s.blobs) {
+      b.ph = r() * TAU;
+      const [bc, bx] = offscreen(512, 512, 1);
+      const C = 256;
+      for (let i = 0; i < 90; i++) {
+        // 高斯散布（Box-Muller），包络到 ~0.72R
+        const u1 = Math.max(1e-6, r()), u2 = r();
+        const gR = Math.sqrt(-2 * Math.log(u1)) * 0.30;
+        const a = u2 * TAU;
+        const dx = Math.cos(a) * gR, dy = Math.sin(a) * gR;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.78) continue;
+        const sr = 60 + r() * 90;                       // 软点半径 60–150px（精灵尺度）
+        const al = 0.045 + 0.085 * Math.exp(-(d * d) / (0.42 * 0.42)); // 芯浓边淡
+        const sg = bx.createRadialGradient(C + dx * 256, C + dy * 256, 0, C + dx * 256, C + dy * 256, sr);
+        sg.addColorStop(0, `rgba(16,14,18,${al})`);
+        sg.addColorStop(0.6, `rgba(16,14,18,${al * 0.42})`);
+        sg.addColorStop(1, 'rgba(16,14,18,0)');
+        bx.fillStyle = sg;
+        bx.beginPath(); bx.arc(C + dx * 256, C + dy * 256, sr, 0, TAU); bx.fill();
+      }
+      // 边缘水痕：外圈轻微沉积
+      const wg = bx.createRadialGradient(C, C, 0, C, C, 256);
+      wg.addColorStop(0, 'rgba(20,18,22,0)');
+      wg.addColorStop(0.68, 'rgba(20,18,22,0)');
+      wg.addColorStop(0.85, 'rgba(20,18,22,0.055)');
+      wg.addColorStop(1, 'rgba(20,18,22,0)');
+      bx.fillStyle = wg; bx.beginPath(); bx.arc(C, C, 256, 0, TAU); bx.fill();
+      b.sprite = bc;
+    }
   }
-  const tm = t % 10; c.drawImage(s.paper, 0, 0, w, h); const m = Math.min(w, h);
+  const tm = t % 12;
+  c.drawImage(s.paper, 0, 0, w, h);
+  const m = Math.min(w, h);
   c.globalCompositeOperation = 'multiply';
   for (const b of s.blobs) {
-    const age = tm - b.t0; if (age <= 0) continue; const g = 1 - Math.exp(-age * .9), R = b.R * m * g;
-    for (const [dx, dy, kk] of b.k) { const gr = c.createRadialGradient(b.x * w + dx * R, b.y * h + dy * R, 0, b.x * w + dx * R, b.y * h + dy * R, R * kk); gr.addColorStop(0, 'rgba(28,28,32,.22)'); gr.addColorStop(.7, 'rgba(28,28,32,.08)'); gr.addColorStop(1, 'rgba(28,28,32,0)'); c.fillStyle = gr; c.beginPath(); c.arc(b.x * w + dx * R, b.y * h + dy * R, R * kk, 0, TAU); c.fill(); }
+    const age = tm - b.t0;
+    if (age <= 0) continue;
+    const grow = 1 - Math.exp(-age * .55);               // 洇开：先快后缓
+    const breathe = 1 + .016 * Math.sin(t * .33 + b.ph); // 持续微动
+    const R = b.R * m * (0.3 + .7 * grow) * breathe;
+    const cx = b.x * w, cy = b.y * h;
+    c.drawImage(b.sprite, cx - R, cy - R, R * 2, R * 2);
   }
   c.globalCompositeOperation = 'source-over';
-  const sz = m * .085, sx = w * .06, sy = h - sz - h * .07; c.fillStyle = '#b3352a'; c.fillRect(sx, sy, sz, sz);
-  c.fillStyle = '#f3e6d6'; c.font = `700 ${sz * .38}px ${SERIF}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('俯仰', sx + sz / 2, sy + sz / 2);
-  const f = ss(8.6, 10, tm); if (f > 0) { c.globalAlpha = f; c.drawImage(s.paper, 0, 0, w, h); c.globalAlpha = 1; }
+  // 左下角朱红印章「俯仰」
+  const sz = w * .03, sx = w * .055, sy = h - sz - h * .055;
+  c.fillStyle = '#c0392b';
+  c.fillRect(sx, sy, sz, sz);
+  c.fillStyle = '#f3e6d6';
+  c.font = `700 ${sz * .44}px ${SERIF}`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('俯仰', sx + sz / 2, sy + sz / 2 + sz * .02);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  // 循环收尾：10.2–12s 淡回白纸
+  const f = ss(10.2, 12, tm);
+  if (f > 0) { c.globalAlpha = f; c.drawImage(s.paper, 0, 0, w, h); c.globalAlpha = 1; }
 };
 
 // ---- C2 ----
@@ -2075,48 +2146,170 @@ S.K17 = (c, w, h, t, s) => {
 };
 
 // ---- K18 ----
+// K18 水彩 — 重做 2026-11-28 v2：分层晕染精灵（外淡中深内浓的三层嵌套不规则晕块）
+// + 边缘洇散（3-pass 抖动 + blur）+ 边缘水痕 + 纸纹。四团同一粉彩家族，multiply 叠色，重叠自然加深。
 S.K18 = (c, w, h, t, s) => {
-  const PAPER = '#F6F0E4', BLUE = '#7C9CC4', ROSE = '#D98E9C', SAGE = '#9DB98C', OCHRE = '#D9B36A', INK = '#4A5468';
-  const u = Math.min(w / 1920, h / 1080), tm = t % 6;
-  c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
-  if (!s.tex) s.tex = paperTex(1920, 1080, 1, PAPER, 33);
-  c.save(); c.translate((w - 1920 * u) / 2, (h - 1080 * u) / 2); c.scale(u, u);
-  c.globalAlpha = .7; c.drawImage(s.tex, 0, 0, 1920, 1080); c.globalAlpha = 1;
-  const blob = (x, y, r, col, a, seed) => {
+  const PAPER = '#F5F0E8', INK = '#4A5A6A';
+  const u = Math.min(w / 1920, h / 1080), q = t % 12;
+  if (!s.init) {
+    s.init = 1;
+    // 纸底：暖米白 + 可见颗粒 + 纤维 + 大面陈色不匀（纸纹要看得见）
+    {
+      const [pc, px] = offscreen(1920, 1080, 1), pr = rng(33);
+      px.fillStyle = PAPER; px.fillRect(0, 0, 1920, 1080);
+      for (let i = 0; i < 1920 * 1080 / 24; i++) {
+        px.fillStyle = pr() < .5 ? 'rgba(122,96,58,.055)' : 'rgba(255,252,240,.085)';
+        px.fillRect(pr() * 1920, pr() * 1080, 1, 1);
+      }
+      px.strokeStyle = 'rgba(122,96,58,.05)'; px.lineWidth = .7;
+      for (let i = 0; i < 2400; i++) {
+        const fx = pr() * 1920, fy = pr() * 1080, fa = pr() * TAU, fl = 4 + pr() * 13;
+        px.beginPath(); px.moveTo(fx, fy); px.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl); px.stroke();
+      }
+      for (let i = 0; i < 26; i++) {
+        const mx = pr() * 1920, my = pr() * 1080, mr = (0.12 + pr() * 0.22) * 900;
+        const g = px.createRadialGradient(mx, my, 0, mx, my, mr);
+        g.addColorStop(0, `rgba(${pr() < .5 ? '150,124,86' : '255,250,236'},${0.014 + pr() * 0.02})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        px.fillStyle = g; px.beginPath(); px.arc(mx, my, mr, 0, TAU); px.fill();
+      }
+      s.paper = pc;
+    }
+    const r = rng(1818);
+    // 512px 晕染精灵：三层嵌套不规则晕块（外→内 逐渐加深、面积收小），边缘轻滐开 + 水痕
+    const mkWash = (hexCol, seed) => {
+      const rr = rng(seed), [bc, bx] = offscreen(512, 512, 1), C = 256;
+      const [cr, cg, cb] = toRGB(hexCol);
+      const layers = [
+        { R: 244, a: 0.22, blur: 9, wt: 0.34, dk: 1.0 },  // 外层：向纸色提亮、最淡、形状最明确
+        { R: 170, a: 0.28, blur: 7, wt: 0.12, dk: 0.88 }, // 中层
+        { R: 102, a: 0.34, blur: 5, wt: 0.0, dk: 0.70 },  // 内层：同色系收深（不发灰）、最浓
+      ];
+      const polyPath = (R, ph1, ph2, sq) => {
+        bx.beginPath();
+        for (let i = 0; i <= 44; i++) {
+          const ang = i / 44 * TAU;
+          const rad = R * (1 + 0.155 * Math.sin(ang * 3 + ph1) + 0.10 * Math.sin(ang * 5 + ph2) + 0.06 * Math.cos(ang * 2 + ph1 * 1.7));
+          const px = C + Math.cos(ang) * rad, py = C + Math.sin(ang) * rad * sq;
+          i ? bx.lineTo(px, py) : bx.moveTo(px, py);
+        }
+        bx.closePath();
+      };
+      for (const L of layers) {
+        const t0 = cr * L.dk, t1 = cg * L.dk, t2 = cb * L.dk;
+        const R0 = Math.round(lerp(t0, 255, L.wt)), G0 = Math.round(lerp(t1, 255, L.wt)), B0 = Math.round(lerp(t2, 255, L.wt));
+        bx.filter = `blur(${L.blur}px)`;
+        for (let p = 0; p < 3; p++) {  // 3-pass 抖动：边缘重叠不匀 → 轻微滐散
+          bx.save();
+          bx.translate((rr() - 0.5) * 6, (rr() - 0.5) * 6);
+          bx.rotate((rr() - 0.5) * 0.04);
+          polyPath(L.R * (1 + (p - 1) * 0.012), rr() * TAU, rr() * TAU, 0.97);
+          bx.fillStyle = `rgba(${R0},${G0},${B0},${L.a / 3})`;
+          bx.fill();
+          bx.restore();
+        }
+        bx.filter = 'none';
+      }
+      // 色素颗粒：内部少量软点（纸面沉淀感）
+      for (let i = 0; i < 42; i++) {
+        const a = rr() * TAU, dd = Math.sqrt(rr()) * 0.62;
+        const px = C + Math.cos(a) * dd * 256, py = C + Math.sin(a) * dd * 256;
+        const sr = 18 + rr() * 46;
+        const wt2 = rr() * 0.24, R0 = Math.round(lerp(cr, 255, wt2)), G0 = Math.round(lerp(cg, 255, wt2)), B0 = Math.round(lerp(cb, 255, wt2));
+        const sg = bx.createRadialGradient(px, py, 0, px, py, sr);
+        sg.addColorStop(0, `rgba(${R0},${G0},${B0},${0.02 + rr() * 0.035})`);
+        sg.addColorStop(1, `rgba(${R0},${G0},${B0},0)`);
+        bx.fillStyle = sg; bx.beginPath(); bx.arc(px, py, sr, 0, TAU); bx.fill();
+      }
+      // 边缘水痕：外圈轻微沉积
+      const dr = Math.round(lerp(cr, 74, 0.34)), dg = Math.round(lerp(cg, 84, 0.34)), db = Math.round(lerp(cb, 104, 0.34));
+      const wg = bx.createRadialGradient(C, C, 0, C, C, 256);
+      wg.addColorStop(0, `rgba(${dr},${dg},${db},0)`);
+      wg.addColorStop(0.7, `rgba(${dr},${dg},${db},0)`);
+      wg.addColorStop(0.88, `rgba(${dr},${dg},${db},0.085)`);
+      wg.addColorStop(1, `rgba(${dr},${dg},${db},0)`);
+      bx.fillStyle = wg; bx.beginPath(); bx.arc(C, C, 256, 0, TAU); bx.fill();
+      return bc;
+    };
+    // 四团主色（静帧粉彩家族，提亮保明快）：左上蓝 / 右上粉 / 下中绿 / 右下黄
+    s.washes = [
+      { x: .268, y: .385, R: .30, sx: 0.80, sy: 1.28, col: '#8AA5C8', t0: 0.0, ph: 0.0 },
+      { x: .705, y: .350, R: .285, sx: 1.18, sy: 0.98, col: '#E4A2B0', t0: 0.9, ph: 1.9 },
+      { x: .505, y: .700, R: .325, sx: 0.86, sy: 1.36, col: '#B2CFA0', t0: 1.8, ph: 3.7 },
+      { x: .792, y: .700, R: .225, sx: 1.12, sy: 0.90, col: '#EFD093', t0: 2.7, ph: 5.2 },
+    ];
+    for (let i = 0; i < s.washes.length; i++) s.washes[i].sprite = mkWash(s.washes[i].col, 401 + i * 137);
+    // 三根浅调笔痕竖线（同色系）
+    s.drips = [
+      { x: .168, y: .585, len: .105, col: '#A9BAD1', t0: 1.2 },
+      { x: .492, y: .815, len: .085, col: '#C3D6BA', t0: 2.1 },
+      { x: .872, y: .785, len: .075, col: '#F0DEB8', t0: 3.0 },
+    ];
+    // 漂浮颜料微尘（周期 12s 闭合轨迹，保证持续微动）
+    s.specks = [];
+    for (let i = 0; i < 12; i++) {
+      s.specks.push({ x: .06 + r() * .88, y: .10 + r() * .80, rr: 2.2 + r() * 4.2, a: .05 + r() * .09, sp: .4 + r() * .8, ph: r() * TAU });
+    }
+  }
+  c.drawImage(s.paper, 0, 0, w, h);
+  c.save();
+  c.translate((w - 1920 * u) / 2, (h - 1080 * u) / 2);
+  c.scale(u, u);
+  const fade = ss(9.7, 11.9, q), vis = 1 - fade;
+  // —— 四团分层晕染（multiply：重叠处自然加深，透明水彩叠色） ——
+  c.globalCompositeOperation = 'multiply';
+  for (const b of s.washes) {
+    const age = q - b.t0;
+    if (age <= 0) continue;
+    const grow = 1 - Math.exp(-age * 0.9);            // 洇开：先快后缓
+    const br = 1 + 0.018 * Math.sin(t * 0.42 + b.ph); // 持续呼吸
+    const dx = Math.sin(t * 0.21 + b.ph) * 7, dy = Math.cos(t * 0.17 + b.ph * 1.3) * 6;
+    const R = b.R * 1080 * (0.35 + 0.65 * grow) * br;
+    c.save();
+    c.translate(b.x * 1920 + dx, b.y * 1080 + dy);
+    c.rotate(Math.sin(t * 0.13 + b.ph) * 0.045);
+    c.drawImage(b.sprite, -R * b.sx, -R * b.sy, R * 2 * b.sx, R * 2 * b.sy);
+    c.restore();
+  }
+  c.globalCompositeOperation = 'source-over';
+  // —— 三根笔痕竖线：缓慢生长 + 轻摆 ——
+  c.lineCap = 'round';
+  for (const d of s.drips) {
+    const gp = eOut(ss(d.t0, d.t0 + 1.2, q));
+    if (gp <= 0) continue;
+    const sway = Math.sin(t * 0.55 + d.x * 9) * 3.2;
+    c.strokeStyle = hex(d.col, 0.75 * gp * vis);
+    c.lineWidth = 9;
     c.beginPath();
-    for (let i = 0; i <= 28; i++) {
-      const ang = i / 28 * TAU, rr = r * (1 + .16 * Math.sin(ang * 3 + seed) + .09 * Math.cos(ang * 5 - seed));
-      c[i ? 'lineTo' : 'moveTo'](x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
-    }
-    c.closePath(); c.fillStyle = hex(col, a); c.fill();
-  };
-  const washes = [[520, 420, 330, BLUE, 2.1], [1350, 380, 300, ROSE, 5.4], [960, 720, 380, SAGE, 1.3], [1520, 760, 220, OCHRE, 3.9]];
-  for (let i = 0; i < washes.length; i++) {
-    const [x, y, r, col, seed] = washes[i];
-    const e = eOut(ss(.15 + i * .35, 1.2 + i * .35, tm));
-    if (e <= 0) continue;
-    const br = 1 + .015 * Math.sin(t * .7 + i * 1.7);
-    blob(x, y, r * e * br, col, .15, seed);
-    blob(x - r * .1, y - r * .08, r * .72 * e * br, col, .17, seed + 2);
-    blob(x + r * .12, y + r * .1, r * .42 * e * br, col, .21, seed + 4);
-    blob(x + r * .05, y + r * .02, r * .2 * e * br, col, .25, seed + 6);
+    c.moveTo(d.x * 1920, d.y * 1080);
+    c.quadraticCurveTo(d.x * 1920 + sway, d.y * 1080 + d.len * 540 * gp, d.x * 1920 + sway * 1.7, d.y * 1080 + d.len * 1080 * gp);
+    c.stroke();
   }
-  const ed = eOut(ss(1.6, 2.4, tm));
-  if (ed > 0) {
-    c.strokeStyle = hex(BLUE, .25 * ed); c.lineWidth = 14; c.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const x = 380 + i * 620, y0 = 830 + i * 30;
-      c.beginPath(); c.moveTo(x, y0); c.lineTo(x + 8, y0 + 90 * ed); c.stroke();
-    }
+  // —— 漂浮颜料微尘 ——
+  for (const sp of s.specks) {
+    const px = sp.x * 1920 + Math.sin(t * TAU / 12 * sp.sp + sp.ph) * 26;
+    const py = sp.y * 1080 + Math.cos(t * TAU / 12 * sp.sp * 1.3 + sp.ph) * 20 - Math.sin(t * TAU / 12 + sp.ph) * 10;
+    const blink = 0.6 + 0.4 * Math.sin(t * 0.9 + sp.ph * 2);
+    c.fillStyle = hex(INK, sp.a * blink * vis);
+    c.beginPath(); c.arc(px, py, sp.rr, 0, TAU); c.fill();
   }
-  const et = eOut(ss(1.8, 2.7, tm));
-  c.fillStyle = hex(INK, .9 * et); c.textAlign = 'center';
-  c.font = `300 170px "Noto Serif SC","Songti SC",Georgia,serif`;
-  c.fillText('水彩', 960, 560);
-  c.font = `400 44px ${SANS}`; c.fillStyle = hex(INK, .55 * et);
-  c.fillText('WATERCOLOR · SOFT EDGES · PAPER GRAIN', 960, 648);
-  c.textAlign = 'left';
+  // —— 标题组：正中「水彩」+ 英文副题 ——
+  const et = eOut(ss(2.4, 3.4, q));
+  if (et > 0) {
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillStyle = hex(INK, 0.88 * et * vis);
+    c.font = `300 172px "Noto Serif SC","Songti SC",Georgia,serif`;
+    c.fillText('水彩', 960, 575);
+    c.font = `400 42px ${SANS}`;
+    c.fillStyle = hex(INK, 0.55 * et * vis);
+    try { c.letterSpacing = '5px'; } catch (e) { }
+    c.fillText('WATERCOLOR · SOFT EDGES · PAPER GRAIN', 960, 662);
+    try { c.letterSpacing = '0px'; } catch (e) { }
+    c.textAlign = 'left';
+  }
   c.restore();
+  // —— 循环收尾：淡回纸白（同底纹无缝衔接） ——
+  if (fade > 0) { c.globalAlpha = fade; c.drawImage(s.paper, 0, 0, w, h); c.globalAlpha = 1; }
 };
 
 // ---- K19 ----
@@ -4978,45 +5171,316 @@ S.Z14 = (c, w, h, t, s) => {
 };
 
 // ---- Z15 ----
+// Z15 温暖水彩科普卡 — 重做 2026-11-28：柔和水彩晕染 + 友好易懂造型 + 科普讲解动画
+// 主题：水循环「水是怎么旅行的？」太阳/云/雨滴/湖面拟人友好造型，元素逐个浮现的讲解感。
+// 技法：高斯点云晕染精灵（柔和出血边）、纸纹、3-pass 洇散洗、虚线生长箭头、呼吸微动、循环闭合。
 S.Z15 = (c, w, h, t, s) => {
-  const m = Math.min(w, h), q = t % 10;
-  // 温暖水彩科普卡：柔和晕染 + 友好造型（水循环）
-  c.fillStyle = '#FBF6EC'; c.fillRect(0, 0, w, h);
-  const wash = (x, y, r, col, a, ph) => {
-    const g = c.createRadialGradient(x, y, 0, x, y, r * (1 + .08 * Math.sin(t * .7 + ph)));
-    g.addColorStop(0, hex(col, a)); g.addColorStop(1, hex(col, 0));
-    c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 1.2, 0, TAU); c.fill();
-  };
-  wash(w * .3, h * .35, m * .28, '#F2B8A0', .5, 0);
-  wash(w * .72, h * .6, m * .3, '#A8C8E8', .5, 2);
-  wash(w * .55, h * .22, m * .22, '#F2D98A', .45, 4);
-  // 太阳
-  const sy = h * .22;
-  c.fillStyle = '#E8A04B'; c.beginPath(); c.arc(w * .72, sy, m * .065, 0, TAU); c.fill();
-  for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + t * .3; c.strokeStyle = '#E8A04B'; c.lineWidth = m * .008; c.beginPath(); c.moveTo(w * .72 + Math.cos(a) * m * .085, sy + Math.sin(a) * m * .085); c.lineTo(w * .72 + Math.cos(a) * m * .12, sy + Math.sin(a) * m * .12); c.stroke(); }
-  // 云（友好的三球）
-  const cloudX = w * .3 + Math.sin(t * .3) * m * .03;
-  c.fillStyle = '#FFFFFF';
-  [[-.09, .01, .075], [0, -.025, .09], [.09, .012, .07]].forEach(cc => { c.beginPath(); c.arc(cloudX + cc[0] * m, h * .3 + cc[1] * m, cc[2] * m, 0, TAU); c.fill(); });
-  // 雨滴落下 → 水面 → 蒸发回云（循环箭头）
-  const cyc = (t * .22) % 1;
-  for (let i = 0; i < 5; i++) {
-    const k = (cyc + i / 5) % 1;
-    const y = h * .38 + k * h * .3;
-    c.fillStyle = hex('#6FA8DC', .8 * (1 - k * .5));
-    c.beginPath(); c.moveTo(cloudX + (i - 2) * m * .055, y);
-    c.quadraticCurveTo(cloudX + (i - 2) * m * .055 - m * .016, y + m * .026, cloudX + (i - 2) * m * .055, y + m * .034);
-    c.quadraticCurveTo(cloudX + (i - 2) * m * .055 + m * .016, y + m * .026, cloudX + (i - 2) * m * .055, y);
-    c.fill();
+  const m = Math.min(w, h), q = t % 12;
+  const PAPER = '#FBF6EC', INK = '#5A4A3A';
+  if (!s.init) {
+    s.init = 1;
+    // 纸底：暖米白 + 细颗粒 + 纤维
+    {
+      const [pc, px] = offscreen(1920, 1080, 1), pr = rng(1515);
+      px.fillStyle = PAPER; px.fillRect(0, 0, 1920, 1080);
+      for (let i = 0; i < 1920 * 1080 / 22; i++) {
+        px.fillStyle = pr() < .5 ? 'rgba(150,116,78,.07)' : 'rgba(255,252,240,.1)';
+        px.fillRect(pr() * 1920, pr() * 1080, 1, 1);
+      }
+      px.strokeStyle = 'rgba(150,116,78,.06)'; px.lineWidth = .8;
+      for (let i = 0; i < 2600; i++) {
+        const fx = pr() * 1920, fy = pr() * 1080, fa = pr() * TAU, fl = 4 + pr() * 12;
+        px.beginPath(); px.moveTo(fx, fy); px.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl); px.stroke();
+      }
+      s.paper = pc;
+    }
+    const r = rng(1516);
+    // 柔和晕染精灵：不规则多层软边色团（外→内加深）
+    const mkWash = (hexCol, seed, k) => {
+      const rr = rng(seed), [bc, bx] = offscreen(384, 384, 1), C = 192;
+      const [cr, cg, cb] = toRGB(hexCol);
+      const layers = [
+        { R: 184, a: 0.15, blur: 12, wt: 0.36, dk: 1.0 },
+        { R: 128, a: 0.19, blur: 9, wt: 0.14, dk: 0.92 },
+        { R: 74, a: 0.22, blur: 7, wt: 0.0, dk: 0.82 },
+      ];
+      for (const L of layers) {
+        const R0 = Math.round(lerp(cr * L.dk, 255, L.wt)), G0 = Math.round(lerp(cg * L.dk, 255, L.wt)), B0 = Math.round(lerp(cb * L.dk, 255, L.wt));
+        bx.filter = `blur(${L.blur}px)`;
+        for (let p = 0; p < 3; p++) {
+          bx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const ang = i / 40 * TAU;
+            const rad = L.R * (1 + 0.14 * Math.sin(ang * 3 + p * 2.3 + k) + 0.09 * Math.sin(ang * 5 - p * 1.7 + k * 2) + 0.05 * Math.cos(ang * 2 + k));
+            i ? bx.lineTo(C + Math.cos(ang) * rad, C + Math.sin(ang) * rad * 0.94) : bx.moveTo(C + Math.cos(ang) * rad, C + Math.sin(ang) * rad * 0.94);
+          }
+          bx.closePath();
+          bx.fillStyle = `rgba(${R0},${G0},${B0},${L.a / 3})`;
+          bx.fill();
+        }
+        bx.filter = 'none';
+      }
+      return bc;
+    };
+    s.bgWashes = [
+      { x: .27, y: .34, R: .34, col: '#F2B8A0', sp: 211 },
+      { x: .72, y: .60, R: .36, col: '#A8C8E8', sp: 307 },
+      { x: .56, y: .18, R: .26, col: '#F2D98A', sp: 419 },
+      { x: .20, y: .72, R: .26, col: '#B8D4A8', sp: 523 },
+    ];
+    for (const b of s.bgWashes) b.sprite = mkWash(b.col, b.sp, b.x * 7);
+    // 太阳精灵（暖金晕染圆盘）
+    s.sun = mkWash('#F2B24C', 631, 3.3);
+    // 云精灵（多球软团）：单独画 3 团再叠
+    s.cloud = [mkWash('#C6D2E4', 733, 1.1), mkWash('#B0C2DC', 839, 2.2), mkWash('#DCE6F2', 947, 4.4)];
+    // 雨滴（闭合循环）
+    s.drops = [];
+    for (let i = 0; i < 5; i++) s.drops.push({ x: 500 + i * 78 + r() * 22, off: i / 5, ph: r() * TAU });
+    // 湖面涟漪
+    s.ripples = [{ x: 560, y: 836, off: 0 }, { x: 880, y: 852, off: .33 }, { x: 1220, y: 830, off: .66 }];
+    // 蒸发气泡
+    s.bubbles = [];
+    for (let i = 0; i < 6; i++) s.bubbles.push({ x: 380 + i * 46 + r() * 26, off: i / 6, ph: r() * TAU, sc: 0.7 + r() * 0.7 });
+    // 圆润小树
+    s.trees = [{ x: 300, y: 700, sc: 1.0 }, { x: 1620, y: 726, sc: 1.25 }, { x: 1420, y: 690, sc: 0.85 }];
   }
-  c.fillStyle = 'rgba(111,168,220,.5)'; c.fillRect(w * .16, h * .72, w * .68, m * .07);
-  c.strokeStyle = '#6FA8DC'; c.lineWidth = m * .007;
-  for (let i = 0; i < 3; i++) { const k = (cyc + i / 3) % 1; c.beginPath(); c.arc(w * .86, h * .62 - k * h * .22, m * .02 * (1 - k) + m * .004, 0, TAU); c.stroke(); }
-  // 科普卡文字
-  c.fillStyle = '#3A4A5A'; c.font = `700 ${m * .055}px ${SANS}`; c.textAlign = 'center';
-  c.fillText('水是怎么旅行的？', w * .5, h * .88);
-  c.fillStyle = hex('#3A4A5A', .7); c.font = `400 ${m * .032}px ${SANS}`;
-  c.fillText('下雨 · 汇聚 · 蒸发 · 再变成云', w * .5, h * .94);
+  const u = Math.min(w / 1920, h / 1080);
+  c.drawImage(s.paper, 0, 0, w, h);
+  c.save();
+  c.translate((w - 1920 * u) / 2, (h - 1080 * u) / 2);
+  c.scale(u, u);
+  const fade = ss(10.5, 11.9, q), vis = 1 - fade;
+  // —— 背景晕染（呼吸微动） ——
+  const bgP = eOut(ss(0.1, 1.2, q));
+  if (bgP > 0) {
+    for (let i = 0; i < s.bgWashes.length; i++) {
+      const b = s.bgWashes[i];
+      const br = 1 + 0.02 * Math.sin(t * 0.35 + i * 1.7);
+      const R = b.R * 1080 * br * (0.5 + 0.5 * bgP);
+      c.save();
+      c.globalAlpha = 0.92 * bgP;
+      c.translate(b.x * 1920 + Math.sin(t * 0.16 + i) * 8, b.y * 1080 + Math.cos(t * 0.13 + i * 2) * 7);
+      c.drawImage(b.sprite, -R, -R * 0.92, R * 2, R * 1.84);
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
+  // —— 3-pass 洇散洗 ——
+  const wash = (poly, col, alpha, prog, seed) => {
+    if (prog <= 0) return;
+    for (let p = 0; p < 3; p++) {
+      c.beginPath();
+      for (let i = 0; i < poly.length; i++) {
+        const jx = Math.sin((i + seed) * 2.1 + p * 5 + t * 0.8) * 5, jy = Math.cos((i + seed) * 1.7 + p * 3 + t * 0.6) * 5;
+        i ? c.lineTo(poly[i][0] + jx, poly[i][1] + jy) : c.moveTo(poly[i][0] + jx, poly[i][1] + jy);
+      }
+      c.closePath();
+      c.globalAlpha = alpha * prog / 3;
+      c.fillStyle = col; c.fill();
+    }
+    c.globalAlpha = 1;
+  };
+  // —— 圆润山丘（含水痕深边） ——
+  const hillP = eOut(ss(0.8, 1.8, q));
+  if (hillP > 0) {
+    const h1 = [[-120, 780], [180, 660], [520, 632], [860, 668], [1180, 700], [1500, 656], [2040, 700]];
+    wash(h1.concat([[2040, 960], [-120, 960]]), '#A8C88A', 0.5, hillP, 7);
+    const h2 = [[240, 800], [640, 700], [1020, 724], [1400, 700], [1820, 736], [2040, 760]];
+    wash(h2.concat([[2040, 960], [240, 960]]), '#86AE62', 0.42, hillP, 17);
+    // 水痕深边：沿山脊的沉淀线
+    c.strokeStyle = hex('#5E8A48', 0.3 * hillP); c.lineWidth = 5; c.lineJoin = 'round';
+    c.beginPath();
+    for (let i = 0; i < h1.length; i++) {
+      const jx = Math.sin(i * 2.1 + t * 0.8 + 7) * 4, jy = Math.cos(i * 1.7 + t * 0.6 + 7) * 4;
+      i ? c.lineTo(h1[i][0] + jx, h1[i][1] + jy) : c.moveTo(h1[i][0] + jx, h1[i][1] + jy);
+    }
+    c.stroke();
+    c.strokeStyle = hex('#4E7238', 0.26 * hillP);
+    c.beginPath();
+    for (let i = 0; i < h2.length; i++) {
+      const jx = Math.sin(i * 2.1 + t * 0.8 + 17) * 4, jy = Math.cos(i * 1.7 + t * 0.6 + 17) * 4;
+      i ? c.lineTo(h2[i][0] + jx, h2[i][1] + jy) : c.moveTo(h2[i][0] + jx, h2[i][1] + jy);
+    }
+    c.stroke();
+  }
+  // —— 湖面 ——
+  const lakeP = eOut(ss(1.2, 2.2, q));
+  if (lakeP > 0) {
+    wash([[180, 812], [520, 792], [900, 806], [1280, 788], [1620, 812], [1620, 924], [180, 924]], '#9CC4E4', 0.5, lakeP, 27);
+    wash([[260, 828], [700, 812], [1140, 826], [1560, 816], [1560, 918], [260, 918]], '#7FA8D8', 0.3, lakeP, 37);
+  }
+  // 涟漪（同心弧，循环生长）
+  if (lakeP > 0) {
+    for (const rp of s.ripples) {
+      for (let k2 = 0; k2 < 3; k2++) {
+        const kk = ((t * 0.3 + rp.off + k2 / 3) % 1);
+        const rr2 = 18 + kk * 86;
+        c.strokeStyle = hex('#5C86B8', (1 - kk) * 0.32 * lakeP);
+        c.lineWidth = 3.4;
+        c.beginPath(); c.ellipse(rp.x, rp.y, rr2 * 1.5, rr2 * 0.42, 0, 0, TAU); c.stroke();
+      }
+    }
+  }
+  // —— 圆润小树（友好造型） ——
+  for (const tr of s.trees) {
+    const tp = eOut(ss(1.6, 2.5, q));
+    if (tp <= 0) continue;
+    const sway = Math.sin(t * 1.1 + tr.x) * 4 * tr.sc;
+    c.strokeStyle = hex('#8A6A4A', 0.85 * tp); c.lineWidth = 15 * tr.sc; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(tr.x, tr.y + 60 * tr.sc); c.lineTo(tr.x + sway * 0.4, tr.y - 34 * tr.sc); c.stroke();
+    for (let i = 0; i < 3; i++) {
+      const ang = -Math.PI / 2 + (i - 1) * 0.85;
+      const lx = tr.x + sway * 0.7 + Math.cos(ang) * 62 * tr.sc, ly = tr.y - 52 * tr.sc + Math.sin(ang) * 52 * tr.sc;
+      c.fillStyle = hex(i === 1 ? '#7DAE5E' : '#96C072', 0.82 * tp);
+      c.beginPath(); c.arc(lx, ly, 44 * tr.sc, 0, TAU); c.fill();
+    }
+  }
+  // —— 太阳（友好拟人） ——
+  const sunP = eBack(ss(1.4, 2.3, q));
+  if (sunP > 0) {
+    const sx = 1470, sy = 235, R = 148 * clamp(sunP, 0, 1.12);
+    const br = 1 + 0.016 * Math.sin(t * 0.5);
+    // 光芒（缓慢旋转，圆头短笔）
+    c.lineCap = 'round';
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * TAU + t * 0.14;
+      const rayP = clamp((sunP - 0.55) / 0.45, 0, 1);
+      const r1 = R * 1.16 * br, r2 = R * (1.42 + 0.06 * Math.sin(t * 0.9 + i)) * br;
+      c.strokeStyle = hex('#E8A04B', 0.75 * rayP * vis);
+      c.lineWidth = 11;
+      c.beginPath();
+      c.moveTo(sx + Math.cos(a) * r1, sy + Math.sin(a) * r1);
+      c.lineTo(sx + Math.cos(a) * r2 * clamp(rayP * 1.4, 0, 1), sy + Math.sin(a) * r2 * clamp(rayP * 1.4, 0, 1));
+      c.stroke();
+    }
+    c.save(); c.globalAlpha = vis;
+    c.drawImage(s.sun, sx - R * br, sy - R * br, R * 2 * br, R * 2 * br);
+    // 笑脸
+    const fp = clamp((sunP - 0.5) / 0.5, 0, 1);
+    c.fillStyle = hex('#7A5A38', 0.85 * fp);
+    c.beginPath(); c.arc(sx - R * 0.32, sy - R * 0.12, R * 0.075, 0, TAU); c.fill();
+    c.beginPath(); c.arc(sx + R * 0.32, sy - R * 0.12, R * 0.075, 0, TAU); c.fill();
+    c.strokeStyle = hex('#7A5A38', 0.85 * fp); c.lineWidth = 7; c.lineCap = 'round';
+    c.beginPath(); c.arc(sx, sy + R * 0.12, R * 0.34, 0.25 * Math.PI, 0.75 * Math.PI); c.stroke();
+    c.fillStyle = hex('#E89A88', 0.4 * fp);
+    c.beginPath(); c.arc(sx - R * 0.52, sy + R * 0.12, R * 0.11, 0, TAU); c.fill();
+    c.beginPath(); c.arc(sx + R * 0.52, sy + R * 0.12, R * 0.11, 0, TAU); c.fill();
+    c.restore();
+  }
+  // —— 云（友好拟人，轻浮动） ——
+  const cloudP = eOut(ss(2.0, 2.8, q));
+  if (cloudP > 0) {
+    const cx = 640 + Math.sin(t * 0.24) * 16, cy = 300 + Math.cos(t * 0.31) * 10;
+    c.save(); c.globalAlpha = vis * cloudP;
+    c.drawImage(s.cloud[0], cx - 250, cy - 140, 500, 280);
+    c.drawImage(s.cloud[1], cx - 130, cy - 170, 330, 220);
+    c.drawImage(s.cloud[2], cx - 330, cy - 110, 330, 210);
+    // 笑脸
+    c.fillStyle = hex('#5A6A88', 0.8);
+    c.beginPath(); c.arc(cx - 44, cy - 6, 11, 0, TAU); c.fill();
+    c.beginPath(); c.arc(cx + 44, cy - 6, 11, 0, TAU); c.fill();
+    c.strokeStyle = hex('#5A6A88', 0.8); c.lineWidth = 6; c.lineCap = 'round';
+    c.beginPath(); c.arc(cx, cy + 14, 30, 0.22 * Math.PI, 0.78 * Math.PI); c.stroke();
+    c.restore();
+  }
+  // —— 雨滴（循环落水，闭合） ——
+  const dropP = ss(2.4, 3.2, q);
+  if (dropP > 0) {
+    for (const d of s.drops) {
+      const k = (t * 0.34 + d.off) % 1;
+      const y = lerp(400, 772, k);
+      const x = d.x + Math.sin(t * 0.8 + d.ph) * 9;
+      const a = dropP * (1 - ss(0.82, 1, k)) * 0.85;
+      c.save(); c.globalAlpha = a * vis;
+      c.fillStyle = '#6F9CC8';
+      c.beginPath();
+      c.moveTo(x, y - 26);
+      c.quadraticCurveTo(x - 15, y + 2, x, y + 16);
+      c.quadraticCurveTo(x + 15, y + 2, x, y - 26);
+      c.fill();
+      // 小表情
+      c.fillStyle = hex('#2E4A68', 0.75);
+      c.beginPath(); c.arc(x - 5, y - 2, 2.4, 0, TAU); c.fill();
+      c.beginPath(); c.arc(x + 5, y - 2, 2.4, 0, TAU); c.fill();
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
+  // —— 蒸发气泡（湖面 → 云，循环上升） ——
+  const bubP = ss(2.8, 3.6, q);
+  if (bubP > 0) {
+    for (const b of s.bubbles) {
+      const k = (t * 0.22 + b.off) % 1;
+      const y = lerp(790, 430, k);
+      const x = b.x + Math.sin(t * 0.6 + b.ph) * 22;
+      const rr2 = 12 * b.sc * (1 - k * 0.35);
+      c.fillStyle = hex('#7FA8D8', (1 - k) * 0.42 * bubP * vis);
+      c.beginPath(); c.arc(x, y, rr2, 0, TAU); c.fill();
+    }
+  }
+  // —— 循环箭头（虚线生长） ——
+  const arrow = (x0, y0, cx2, cy2, x1, y1, prog, col, seed) => {
+    if (prog <= 0) return;
+    const p = eOut(prog);
+    c.strokeStyle = hex(col, 0.8 * p);
+    c.lineWidth = 8; c.lineCap = 'round';
+    const L = 720;
+    c.setLineDash([L * p, L]);
+    c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(cx2, cy2, x1, y1); c.stroke();
+    c.setLineDash([]);
+    if (p > 0.85) {
+      const a = Math.atan2(y1 - cy2, x1 - cx2);
+      c.fillStyle = hex(col, 0.8 * p);
+      c.beginPath();
+      c.moveTo(x1 + Math.cos(a) * 22, y1 + Math.sin(a) * 22);
+      c.lineTo(x1 + Math.cos(a + 2.5) * 22, y1 + Math.sin(a + 2.5) * 22);
+      c.lineTo(x1 + Math.cos(a - 2.5) * 22, y1 + Math.sin(a - 2.5) * 22);
+      c.closePath(); c.fill();
+    }
+  };
+  arrow(352, 792, 262, 610, 318, 428, ss(3.2, 4.2, q), '#6F9CC8', 3);
+  arrow(1052, 388, 1268, 470, 1188, 700, ss(3.5, 4.5, q), '#6F9CC8', 7);
+  arrow(840, 210, 960, 168, 1082, 226, ss(3.8, 4.8, q), '#E8A04B', 11);
+  // —— 讲解标签（逐个浮现） ——
+  const chip = (x, y, txt, prog) => {
+    if (prog <= 0) return;
+    const p = eBack(ss(0, 1, prog));
+    const cw = 128, chh = 52;
+    c.save();
+    c.translate(x, y);
+    c.scale(clamp(p, 0.02, 1.1), clamp(p, 0.02, 1.1));
+    c.fillStyle = hex('#FFFDF6', 0.88 * vis);
+    c.strokeStyle = hex('#B08858', 0.7 * vis);
+    c.lineWidth = 3.4;
+    c.beginPath();
+    if (c.roundRect) c.roundRect(-cw / 2, -chh / 2, cw, chh, 22); else c.rect(-cw / 2, -chh / 2, cw, chh);
+    c.fill(); c.stroke();
+    c.fillStyle = hex(INK, 0.9 * vis);
+    c.font = `600 34px ${SANS}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, 0, 2);
+    c.restore();
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  };
+  chip(322, 590, '蒸发', ss(4.2, 4.7, q));
+  chip(700, 152, '凝结', ss(4.5, 5.0, q));
+  chip(1216, 560, '降水', ss(4.8, 5.3, q));
+  chip(852, 872, '汇聚', ss(5.1, 5.6, q));
+  // —— 标题组 ——
+  const tt = eOut(ss(5.0, 6.0, q));
+  if (tt > 0) {
+    c.textAlign = 'center';
+    c.fillStyle = hex('#3A4A5A', 0.92 * tt * vis);
+    c.font = `700 76px ${SANS}`;
+    c.fillText('水是怎么旅行的？', 960, 986);
+    c.fillStyle = hex('#3A4A5A', 0.68 * tt * vis);
+    c.font = `400 38px ${SANS}`;
+    c.fillText('下雨 · 汇聚 · 蒸发 · 再变成云', 960, 1044);
+    c.textAlign = 'left';
+  }
+  c.restore();
+  // —— 循环收尾：淡回纸白 ——
+  if (fade > 0) { c.globalAlpha = fade; c.drawImage(s.paper, 0, 0, w, h); c.globalAlpha = 1; }
 };
 // ---- L1 ----
 S.L1 = (c, w, h, t, s) => {
@@ -6999,102 +7463,520 @@ S.L17 = (c, w, h, t, s) => {
 
 
 // ---- L18 ----
+// L18 水彩笔刷 — 重做 2026-11-28：博物手账长卷「跟着降雨，从红色腹地到绿色海岸」
+// 层次：纸底 → 天空洗/云带 → 远山 → 红赭台地 → 五段地貌带（红赭→干草→鼠尾草→深绿）→ 公路/路标
+//      → 植被（荒漠草丛/沙栎/桉树/雨林冠层/乔木/棕榈/蕨）→ 雨带（斜雨+移动雨幕）→ 手记标注 → 雾带抹回纸白
+// 技法：3-pass 抖动水彩洗（洇散边）、笔刷飞白、点染树冠、笔刷边擦除揭示、手记左→右书写、缓坡视差。
 S.L18 = (c, w, h, t, s) => {
   if (!s.init) {
-    s.init = 1; s.pt = paperTex(w / 2, h / 2, 1, '#f6ecd8', 1818);
+    s.init = 1;
     const r = rng(1818);
-    const band = (y0, y1, k) => { const a = []; for (let i = 0; i <= 10; i++) a.push([(-.02 + i * .104) * w, lerp(y0, y1, r()) * h]); return a; };
-    s.skyTop = band(.16, .30);
-    s.hillL = band(.42, .52); s.hillM = band(.52, .62); s.hillR = band(.60, .70);
-    s.trunk = []; for (let i = 0; i <= 8; i++) s.trunk.push([w * (.82 + i * .012 + (r() - .5) * .01), h * (.78 - i * .062)]);
-    s.leaves = []; for (let i = 0; i < 22; i++) s.leaves.push([w * (.66 + r() * .26), h * (.30 + r() * .26), r() * TAU, .5 + r()]);
-    s.grass = []; for (let i = 0; i < 26; i++) s.grass.push([w * (.04 + r() * .92), h * (.76 + r() * .16), r() * TAU, r()]);
+    s.pt = paperTex(1920, 1080, 1, '#EDE5D8', 1818);
+    // —— 波浪洗带（顶边起伏的多边形，底边延伸出画外防硬缝） ——
+    const mkBand = (x0, x1, yTop, yBot, amp, seed, n) => {
+      const pts = [];
+      for (let i = 0; i <= (n || 12); i++) {
+        const x = lerp(x0, x1, i / (n || 12));
+        pts.push([x, yTop + Math.sin(i * 0.85 + seed) * amp + Math.sin(i * 2.1 + seed * 2.3) * amp * 0.5]);
+      }
+      pts.push([x1, yBot], [x0, yBot]);
+      return pts;
+    };
+    s.sky = mkBand(-80, 2000, 130, 430, 26, 3.1, 10);
+    s.clouds = [];
+    for (let i = 0; i < 4; i++) {
+      s.clouds.push(mkBand(120 + i * 430, 1150 + i * 430, 130 + i * 62, 250 + i * 62, 14, 7 + i * 2.7, 6));
+    }
+    s.rangeFar = mkBand(780, 2010, 505, 1160, 46, 5.2, 9);
+    s.rangeMid = mkBand(950, 2010, 575, 1160, 38, 2.4, 9);
+    s.mesaL = mkBand(-80, 760, 555, 1160, 30, 8.8, 8);
+    s.mesaM = mkBand(240, 1180, 625, 1160, 26, 1.7, 8);
+    // 五段地貌带（红赭→干草→鼠尾草→绿→深绿，低饱和统一调）
+    s.bands = [
+      { poly: mkBand(-80, 470, 668, 1160, 22, 2.2), col: '#A97A56', a: 0.42, t0: 2.0 },
+      { poly: mkBand(330, 940, 692, 1160, 20, 4.6), col: '#B08A5E', a: 0.42, t0: 2.35 },
+      { poly: mkBand(800, 1330, 704, 1160, 18, 6.9), col: '#C0B384', a: 0.42, t0: 2.7 },
+      { poly: mkBand(1180, 1700, 688, 1160, 20, 9.3), col: '#8FA878', a: 0.5, t0: 3.05 },
+      { poly: mkBand(1520, 2010, 712, 1160, 16, 11.1), col: '#5E7A4E', a: 0.5, t0: 3.4 },
+    ];
+    // 雨林冠层连续带（全幅横带，点染斑驳，右侧密左侧疏）
+    s.canopy = [];
+    for (let i = 0; i < 190; i++) {
+      const fx = r() * 2060 - 70;
+      const dens = 0.16 + 0.84 * clamp((fx - 280) / 1520, 0, 1);
+      if (r() > dens) continue;
+      const fy = 388 + r() * 195 + Math.sin(fx * 0.004) * 26;
+      s.canopy.push({ x: fx, y: fy, rr: 20 + r() * 32, col: ['#8BA878', '#6B8B5A', '#4A6A3A', '#B8C898'][(r() * 4) | 0], ph: r() * TAU, al: 0.3 + r() * 0.3 });
+    }
+    // 森林地面苔藓斑点（图鉴质感）
+    s.floorSpecks = [];
+    for (let i = 0; i < 70; i++) s.floorSpecks.push({ x: 120 + r() * 1880, y: 806 + r() * 175, rr: 2 + r() * 4.5, al: 0.16 + r() * 0.24, ph: r() * TAU });
+    // —— 公路：横贯的手绘浅色缎带 + 里程碑 ——
+    s.road = [];
+    for (let i = 0; i <= 14; i++) s.road.push([-80 + i * 150, 812 + Math.sin(i * 0.8 + 1.3) * 16 + Math.sin(i * 1.9) * 7]);
+    s.posts = []; for (let i = 0; i < 8; i++) s.posts.push([140 + i * 250, 812 + Math.sin((i + 1) * 0.83 * 1.7 + 1.3) * 16, 16 + r() * 10]);
+    // —— 植被 ——
+    const mkDabs = (rx, ry, n, cols) => {
+      const a = [];
+      for (let i = 0; i < n; i++) {
+        const ang = r() * TAU, dd = Math.sqrt(r());
+        a.push({ dx: Math.cos(ang) * dd * rx, dy: Math.sin(ang) * dd * ry, rr: (0.15 + r() * 0.17) * rx, col: cols[(r() * cols.length) | 0], ph: r() * TAU, al: 0.32 + r() * 0.3 });
+      }
+      return a;
+    };
+    const GREENS = ['#8BA878', '#6B8B5A', '#4A6A3A', '#B8C898'];
+    s.trees = [
+      // 荒漠沙栎（左，稀疏）
+      { x: 200, y: 845, H: 235, trunk: '#5A4E42', tw: 9, t0: 3.2, sway: 3.5, dabs: mkDabs(88, 52, 12, ['#6E7A4E', '#59663C', '#8A9462']) },
+      { x: 352, y: 812, H: 175, trunk: '#5A4E42', tw: 7, t0: 3.5, sway: 3, dabs: mkDabs(66, 40, 9, ['#6E7A4E', '#59663C']) },
+      // 桉树（中段，浅干圆冠）
+      { x: 726, y: 832, H: 330, trunk: '#C8B49A', tw: 15, t0: 3.8, sway: 5, dabs: mkDabs(132, 78, 18, ['#8BA878', '#A8BC8E', '#6B8B5A']) },
+      { x: 934, y: 858, H: 268, trunk: '#BBA68C', tw: 12, t0: 4.1, sway: 4.5, dabs: mkDabs(104, 62, 14, ['#8BA878', '#A8BC8E', '#6B8B5A']) },
+      // 雨林冠层树（右，浓密点染）
+      { x: 1286, y: 852, H: 382, trunk: '#3A3530', tw: 14, t0: 4.4, sway: 4, dabs: mkDabs(150, 92, 24, GREENS) },
+      { x: 1432, y: 866, H: 322, trunk: '#4A423A', tw: 12, t0: 4.6, sway: 4, dabs: mkDabs(128, 80, 20, GREENS) },
+      { x: 1726, y: 874, H: 352, trunk: '#3A3530', tw: 13, t0: 4.8, sway: 4, dabs: mkDabs(140, 86, 22, GREENS) },
+      // 高耸乔木（突出层，直干伞冠）
+      { x: 1572, y: 868, H: 610, trunk: '#3A3530', tw: 16, t0: 5.0, sway: 6, dabs: mkDabs(120, 52, 16, ['#4A6A3A', '#6B8B5A', '#3D5530']) },
+      { x: 486, y: 848, H: 568, trunk: '#4A423A', tw: 13, t0: 4.85, sway: 5, dabs: mkDabs(96, 44, 12, ['#4A6A3A', '#6B8B5A', '#59663C']) },
+      { x: 1052, y: 858, H: 592, trunk: '#3A3530', tw: 14, t0: 4.95, sway: 5.5, dabs: mkDabs(108, 48, 14, ['#4A6A3A', '#6B8B5A', '#3D5530']) },
+    ];
+    // 棕榈（辐射叶）与蕨（拱形叶）
+    s.palms = [{ x: 1186, y: 902, H: 190, t0: 5.2 }, { x: 1642, y: 916, H: 158, t0: 5.4 }, { x: 960, y: 892, H: 150, t0: 5.55 }, { x: 1852, y: 906, H: 172, t0: 5.7 }];
+    s.ferns = [];
+    for (let i = 0; i < 9; i++) s.ferns.push({ x: 880 + i * 128 + r() * 46, y: 906 + r() * 52, sc: 0.7 + r() * 0.5, ph: r() * TAU, t0: 5.5 + i * 0.1 });
+    // 荒漠草丛
+    s.grass = [];
+    for (let i = 0; i < 30; i++) s.grass.push({ x: 30 + r() * 1860, y: 840 + r() * 150, ph: r() * TAU, sc: 0.6 + r() * 0.8, t0: 4.2 + r() * 1.6 });
+    // —— 斜雨（右密左疏 + 移动雨幕） ——
+    s.rain = [];
+    for (let i = 0; i < 130; i++) {
+      const u1 = r();
+      s.rain.push({ x0: u1 * u1 * 0.85 + r() * 0.15, y0: r(), len: 26 + r() * 44, sp: 0.6 + r() * 0.7, al: 0.10 + r() * 0.16 });
+    }
+    // —— 飞鸟（周期 12s 闭合轨迹） ——
+    s.birds = [{ cx: 620, cy: 240, rx: 260, ry: 60, sp: 1, ph0: 0.4, sc: 1 }, { cx: 1080, cy: 190, rx: 200, ry: 46, sp: 1, ph0: 2.6, sc: 0.8 }, { cx: 1420, cy: 300, rx: 300, ry: 70, sp: 1, ph0: 4.9, sc: 1.1 }];
+    // 路标（地名）
+    s.signs = [
+      { x: 486, y: 668, label: 'ALICE SPRINGS', t0: 4.2 },
+      { x: 1024, y: 652, label: 'KATHERINE', t0: 4.4 },
+      { x: 1532, y: 646, label: 'DAINTREE', t0: 4.6 },
+    ];
+    s.notes = [
+      { x: 236, y: 560, txt: '雨量 320mm', mx: 360, my: 700, t0: 4.9 },
+      { x: 1148, y: 322, txt: '雨量 1120mm', mx: 1306, my: 452, t0: 5.1 },
+    ];
+    // 垂直分层标注（图鉴式：左侧标签 + 细括弧/引线，对齐静帧排版）
+    s.layerLabels = [
+      { txt: 'emergent', x: 96, y: 212, t0: 4.95, lead: 560 },
+      { txt: 'canopy', x: 96, y: 378, t0: 5.1, lead: 620 },
+      { txt: 'understory', x: 96, y: 572, t0: 5.25, lead: 660 },
+      { txt: 'forest floor', x: 96, y: 758, t0: 5.4, lead: 700 },
+    ];
+    // 食火鸡（森林地面的图鉴主角）
+    s.cass = { x: 1258, y: 824, t0: 4.6 };
   }
-  const m = Math.min(w, h), q = t % 10;
+  const m = Math.min(w, h), q = t % 12;
+  c.drawImage(s.pt, 0, 0, w, h);
+  const u = Math.min(w / 1920, h / 1080);
+  c.save();
+  c.translate((w - 1920 * u) / 2, (h - 1080 * u) / 2);
+  c.scale(u, u);
+  // —— 笔刷边擦除揭示：波浪竖边从左往右推进 ——
+  // 返回：0=未开始(跳过) 1=已全开(不需clip) 2=已裁剪(draw后须 restore)
+  const wipe = (prog, seed) => {
+    if (prog <= 0) return 0;
+    if (prog >= 1) return 1;
+    const xe = lerp(-140, 2080, prog);
+    c.save();
+    c.beginPath();
+    c.moveTo(-160, -140);
+    c.lineTo(xe - 24, -140);
+    for (let y = -140; y <= 1180; y += 74) c.lineTo(xe + Math.sin(y * 0.013 + t * 0.7 + seed) * 26 + Math.sin(y * 0.031 + seed * 2) * 12, y);
+    c.lineTo(-160, 1180);
+    c.closePath(); c.clip();
+    return 2;
+  };
+  // —— 3-pass 抖动水彩洗：洇散边 + 叠色沉淀 ——
+  const wash = (poly, col, alpha, prog, seed) => {
+    if (prog <= 0) return;
+    const n = poly.length;
+    for (let p = 0; p < 3; p++) {
+      c.beginPath();
+      for (let i = 0; i < n; i++) {
+        const jx = Math.sin((i + seed) * 2.1 + p * 5 + t * 0.9) * 5.5, jy = Math.cos((i + seed) * 1.7 + p * 3 + t * 0.7) * 5.5;
+        i ? c.lineTo(poly[i][0] + jx, poly[i][1] + jy) : c.moveTo(poly[i][0] + jx, poly[i][1] + jy);
+      }
+      c.closePath();
+      c.globalAlpha = alpha * (prog < 1 ? prog : 1) / 3;
+      c.fillStyle = col;
+      c.fill();
+    }
+    c.globalAlpha = 1;
+  };
+  // —— 缎带笔触（树干/公路）：变宽描边 + 飞白 ——
   const ribbon = (pts, widths, col, alpha, prog, seed) => {
     const n = Math.max(2, Math.round(pts.length * clamp(prog, 0, 1)));
-    const JX = i => pts[i][0] + Math.sin(t * 2.1 + i * .6 + seed) * m * .004, JY = i => pts[i][1] + Math.cos(t * 1.7 + i * .5 + seed) * m * .004;
-    const nx = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+    if (n < 2) return;
+    const nx = i => { const a2 = pts[Math.max(0, i - 1)], b2 = pts[Math.min(pts.length - 1, i + 1)]; const dx = b2[0] - a2[0], dy = b2[1] - a2[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
     c.beginPath();
-    for (let i = 0; i < n; i++) { const nn = nx(i), hw = widths[i] / 2; i ? c.lineTo(JX(i) + nn[0] * hw, JY(i) + nn[1] * hw) : c.moveTo(JX(i) + nn[0] * hw, JY(i) + nn[1] * hw); }
-    for (let i = n - 1; i >= 0; i--) { const nn = nx(i), hw = widths[i] / 2; c.lineTo(JX(i) - nn[0] * hw, JY(i) - nn[1] * hw); }
+    for (let i = 0; i < n; i++) {
+      const nn = nx(i), hw = widths[i] / 2;
+      const jx = Math.sin(i * 1.3 + seed + t * 0.8) * 1.6, jy = Math.cos(i * 1.1 + seed + t * 0.6) * 1.6;
+      i ? c.lineTo(pts[i][0] + jx + nn[0] * hw, pts[i][1] + jy + nn[1] * hw) : c.moveTo(pts[i][0] + jx + nn[0] * hw, pts[i][1] + jy + nn[1] * hw);
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      const nn = nx(i), hw = widths[i] / 2;
+      c.lineTo(pts[i][0] - nn[0] * hw, pts[i][1] - nn[1] * hw);
+    }
     c.closePath(); c.globalAlpha = alpha; c.fillStyle = col; c.fill(); c.globalAlpha = 1;
-    // 飞白：几根鬃毛痕
-    c.strokeStyle = hex('#f6ecd8', .5); c.lineWidth = Math.max(1, widths[0] * .06);
-    for (let b = 0; b < 4; b++) {
-      const nn = nx(Math.min(n - 1, b + 2)), off = (b - 1.5) * widths[Math.min(n - 1, b + 2)] * .22;
+    // 飞白：鬃毛痕断续
+    c.strokeStyle = hex('#EDE5D8', 0.45); c.lineWidth = Math.max(1, widths[0] * 0.07);
+    for (let b = 0; b < 3; b++) {
+      const nn = nx(Math.min(n - 1, b + 2)), off = (b - 1) * widths[Math.min(n - 1, b + 2)] * 0.24;
       c.beginPath();
-      for (let i = 0; i < n; i++) { const nn2 = nx(i); i ? c.lineTo(pts[i][0] + nn2[0] * off, pts[i][1] + nn2[1] * off) : c.moveTo(pts[i][0] + nn2[0] * off, pts[i][1] + nn2[1] * off); }
-      c.setLineDash([14 + b * 5, 9 + ((seed + b * 37) % 11)]); c.lineDashOffset = -(t * 6 + b * 13);
+      for (let i = 0; i < n; i++) {
+        const nn2 = nx(i);
+        i ? c.lineTo(pts[i][0] + nn2[0] * off, pts[i][1] + nn2[1] * off) : c.moveTo(pts[i][0] + nn2[0] * off, pts[i][1] + nn2[1] * off);
+      }
+      c.setLineDash([16 + b * 6, 10 + ((seed + b * 37) % 11)]);
+      c.lineDashOffset = -(t * 5 + b * 13);
       c.stroke();
     }
     c.setLineDash([]);
   };
-  const wash = (poly, col, alpha, prog, seed) => {
-    const n = Math.max(3, Math.round(poly.length * clamp(prog, 0, 1)));
-    for (let p = 0; p < 3; p++) {
-      c.beginPath();
-      for (let i = 0; i < n; i++) {
-        const jx = Math.sin((i + seed) * 2.1 + p * 5 + t * 1.3) * m * .006, jy = Math.cos((i + seed) * 1.7 + p * 3 + t * 1.1) * m * .006;
-        i ? c.lineTo(poly[i][0] + jx, poly[i][1] + jy) : c.moveTo(poly[i][0] + jx, poly[i][1] + jy);
+  // ================= 场景（按绘制顺序） =================
+  // 天空洗 + 云带
+  let wst = wipe(ss(0.15, 1.5, q), 1.7);
+  if (wst) {
+    wash(s.sky, '#C5CDD3', 0.15, 1, 5);
+    if (wst === 2) c.restore();
+  }
+  wst = wipe(ss(0.8, 2.2, q), 4.2);
+  if (wst) {
+    for (let i = 0; i < s.clouds.length; i++) {
+      const drift = Math.sin(t * 0.11 + i * 1.9) * 22;
+      c.save(); c.translate(drift, 0);
+      wash(s.clouds[i], '#B9C6D2', 0.16 + 0.05 * Math.sin(t * 0.23 + i), 1, 7 + i * 3);
+      c.restore();
+    }
+    if (wst === 2) c.restore();
+  }
+  // 远山两层（右）+ 红赭台地（左）
+  wst = wipe(ss(1.2, 2.4, q), 2.9);
+  if (wst) {
+    wash(s.rangeFar, '#C8D4C0', 0.55, 1, 11);
+    wash(s.rangeMid, '#B0C4A8', 0.5, 1, 21);
+    if (wst === 2) c.restore();
+  }
+  wst = wipe(ss(1.6, 2.8, q), 6.4);
+  if (wst) {
+    wash(s.mesaL, '#B07A5A', 0.3, 1, 31);
+    wash(s.mesaM, '#BE8A64', 0.26, 1, 41);
+    if (wst === 2) c.restore();
+  }
+  // 五段地貌带（量化色带：红赭→干草→鼠尾草→绿→深绿）
+  for (const b of s.bands) {
+    const bw2 = wipe(ss(b.t0, b.t0 + 1.1, q), b.t0 * 3.7);
+    if (!bw2) continue;
+    wash(b.poly, b.col, b.a, 1, b.t0 * 7.3);
+    if (bw2 === 2) c.restore();
+  }
+  // 公路 + 里程碑
+  wst = wipe(ss(4.4, 5.3, q), 8.1);
+  if (wst) {
+    const rw = []; for (let i = 0; i < s.road.length; i++) rw.push(30 - i * 0.7);
+    ribbon(s.road, rw, '#E2D2B4', 0.75, 1, 17);
+    c.lineCap = 'round';
+    for (const p of s.posts) {
+      c.strokeStyle = hex('#6A5A48', 0.65); c.lineWidth = 4;
+      c.beginPath(); c.moveTo(p[0], p[1] - 20); c.lineTo(p[0], p[1] - 20 - p[2]); c.stroke();
+    }
+    if (wst === 2) c.restore();
+  }
+  // —— 不规则点染（水彩笔触感，非机械圆点） ——
+  const dab = (x, y, rx, ry, rot, col, alpha, ph) => {
+    c.globalAlpha = alpha; c.fillStyle = col;
+    c.beginPath();
+    const co = Math.cos(rot), si = Math.sin(rot);
+    for (let i = 0; i <= 20; i++) {
+      const a = i / 20 * TAU;
+      const wob = 1 + 0.09 * Math.sin(a * 3 + ph) + 0.05 * Math.cos(a * 5 + ph * 1.7);
+      const px = Math.cos(a) * rx * wob, py = Math.sin(a) * ry * wob;
+      const qx = x + px * co - py * si, qy = y + px * si + py * co;
+      i ? c.lineTo(qx, qy) : c.moveTo(qx, qy);
+    }
+    c.closePath(); c.fill();
+  };
+  // —— 雨林冠层连续带（点染斑驳，从左到右长出来） ——
+  for (const d of s.canopy) {
+    const dp = eOut(ss(3.6 + (d.x + 70) / 2060 * 1.3, 4.2 + (d.x + 70) / 2060 * 1.3, q));
+    if (dp <= 0) continue;
+    const swy = Math.sin(t * 1.15 + d.ph) * 3.2 + Math.sin(t * 2.6 + d.ph * 2) * 1.4;
+    dab(d.x + swy, d.y, d.rr * 1.5 * dp, d.rr * 1.05 * dp, d.ph, d.col, d.al * dp * 0.8, d.ph);
+  }
+  c.globalAlpha = 1;
+  // 森林地面苔藓斑点
+  for (const sp of s.floorSpecks) {
+    const dp = eOut(ss(4.2, 5.2, q));
+    if (dp <= 0) break;
+    c.globalAlpha = sp.al * dp * (0.8 + 0.2 * Math.sin(t * 0.7 + sp.ph));
+    c.fillStyle = '#6A7B56';
+    c.beginPath(); c.arc(sp.x, sp.y, sp.rr, 0, TAU); c.fill();
+  }
+  c.globalAlpha = 1;
+  // —— 植被 ——
+  for (const tr of s.trees) {
+    const gp = ss(tr.t0, tr.t0 + 0.55, q);
+    if (gp <= 0) continue;
+    const sway = Math.sin(t * 1.15 + tr.x * 0.01) * tr.sway + Math.sin(t * 2.7 + tr.x * 0.02) * tr.sway * 0.45;
+    // 树干 → 枝
+    ribbon([[tr.x, tr.y], [tr.x + sway * 0.35, tr.y - tr.H * 0.5], [tr.x + sway * 0.8, tr.y - tr.H * 0.86]],
+      [tr.tw, tr.tw * 0.72, tr.tw * 0.42], tr.trunk, 0.8, gp, (tr.x % 97) + 3);
+    // 点染树冠（先结构后细节，逐点浮现）
+    const cp = ss(tr.t0 + 0.3, tr.t0 + 1.3, q);
+    if (cp > 0) {
+      for (let i = 0; i < tr.dabs.length; i++) {
+        const d = tr.dabs[i];
+        const dp = clamp((cp - (i / tr.dabs.length) * 0.55) / 0.45, 0, 1);
+        if (dp <= 0) continue;
+        const swy = Math.sin(t * 1.15 + d.ph) * tr.sway * 0.9 + Math.sin(t * 2.7 + d.ph * 2) * tr.sway * 0.4;
+        dab(tr.x + tr.tw * 0.28 + d.dx + swy, tr.y - tr.H * 0.92 + d.dy, d.rr * dp * 1.6, d.rr * dp * 1.15, d.ph, d.col, d.al * dp * 0.85, d.ph);
       }
-      c.closePath(); c.globalAlpha = alpha / 3; c.fillStyle = col; c.fill();
+      c.globalAlpha = 1;
+    }
+  }
+  // 棕榈：辐射叶
+  for (const p of s.palms) {
+    const gp = ss(p.t0, p.t0 + 0.9, q);
+    if (gp <= 0) continue;
+    ribbon([[p.x, p.y], [p.x + 4, p.y - p.H * 0.55], [p.x + 2, p.y - p.H]], [11, 8, 5], '#7B6B5B', 0.8, gp, 23);
+    const fp = ss(p.t0 + 0.3, p.t0 + 1.1, q);
+    for (let i = 0; i < 8; i++) {
+      const f = clamp((fp - i / 8 * 0.5) / 0.5, 0, 1);
+      if (f <= 0) continue;
+      const ang = i / 8 * TAU + 0.4, sway = Math.sin(t * 1.2 + i) * 0.05;
+      const ex = p.x + 2 + Math.cos(ang + sway) * 92 * f, ey = p.y - p.H + Math.sin(ang + sway) * 52 * f + 26 * f;
+      c.strokeStyle = i % 2 ? '#4A6A3A' : '#6B8B5A'; c.lineWidth = 8; c.lineCap = 'round';
+      c.globalAlpha = 0.62 * f;
+      c.beginPath(); c.moveTo(p.x + 2, p.y - p.H);
+      c.quadraticCurveTo((p.x + ex) / 2 + Math.cos(ang) * 14, (p.y - p.H + ey) / 2 - 22, ex, ey);
+      c.stroke();
     }
     c.globalAlpha = 1;
-  };
-  c.drawImage(s.pt, 0, 0, w, h);
-  // 天空洗
-  const skyPoly = s.skyTop.concat([[w * 1.02, h * .62], [w * -.02, h * .62]]);
-  wash(skyPoly, '#9fbcd6', .5, ss(.2, 1.6, q), 5);
-  // 太阳
-  const sunP = ss(1.0, 1.8, q);
-  if (sunP > 0) { c.globalAlpha = .55 * sunP; c.fillStyle = '#d98a3d'; c.beginPath(); c.arc(w * .17, h * .2, m * .075 * sunP, 0, TAU); c.fill(); c.globalAlpha = 1; }
-  // 三段山（红赭 → 鼠尾草 → 深绿）
-  wash(s.hillL.concat([[w * .46, h], [-w * .02, h]]), '#b4552f', .55, ss(1.4, 2.8, q), 11);
-  wash(s.hillM.concat([[w * .72, h], [w * .18, h]]), '#8ea860', .55, ss(2.0, 3.4, q), 21);
-  wash(s.hillR.concat([[w * 1.02, h], [w * .5, h]]), '#4e6e3c', .55, ss(2.6, 4.0, q), 31);
-  // 树：干 → 枝 → 叶
-  const tw = []; for (let i = 0; i < s.trunk.length; i++) tw.push(m * .028 * (1 - i / s.trunk.length * .55));
-  ribbon(s.trunk, tw, '#7a5a3c', .75, ss(3.0, 4.0, q), 3);
-  ribbon([[w * .825, h * .52], [w * .76, h * .46], [w * .72, h * .42]], [m * .02, m * .012, m * .006], '#7a5a3c', .7, ss(3.6, 4.3, q), 7);
-  for (let i = 0; i < s.leaves.length; i++) {
-    const lf = ss(4.0 + (i / s.leaves.length) * .9, 4.5 + (i / s.leaves.length) * .9, q); if (lf <= 0) continue;
-    const L = s.leaves[i], swy = Math.sin(t * 1.15 + L[2]) * m * .006 + Math.sin(t * 2.7 + L[2] * 2) * m * .003;
-    c.globalAlpha = .5 * lf; c.fillStyle = i % 3 ? '#6e9448' : '#4e6e3c';
-    c.beginPath(); c.ellipse(L[0] + swy, L[1], m * .032 * L[3], m * .017 * L[3], L[2], 0, TAU); c.fill();
   }
-  c.globalAlpha = 1;
-  // 草（画完后随风摆）
-  for (let i = 0; i < s.grass.length; i++) {
-    const g = s.grass[i], gp = ss(4.8 + g[3], 5.5 + g[3], q); if (gp <= 0) continue;
-    const sway = Math.sin(t * 1.3 + g[2]) * m * .012 + Math.sin(t * 2.9 + g[2]) * m * .005;
-    c.strokeStyle = g[3] > .5 ? '#8ea860' : '#4e6e3c'; c.lineWidth = m * .007; c.lineCap = 'round'; c.globalAlpha = .7;
-    c.beginPath(); c.moveTo(g[0], g[1] + m * .05); c.quadraticCurveTo(g[0] + sway * .5, g[1] + m * .01, g[0] + sway, g[1] - m * .04 * gp); c.stroke();
+  // 蕨：拱形叶
+  for (const f of s.ferns) {
+    const fp = ss(f.t0, f.t0 + 0.8, q);
+    if (fp <= 0) continue;
+    const sway = Math.sin(t * 1.3 + f.ph) * 4;
+    for (let i = 0; i < 5; i++) {
+      const ang = -Math.PI * (0.15 + i * 0.175), L = 62 * f.sc * fp;
+      c.strokeStyle = i % 2 ? '#4A6A3A' : '#597A42'; c.lineWidth = 5.5 * f.sc; c.lineCap = 'round';
+      c.globalAlpha = 0.55 * fp;
+      c.beginPath(); c.moveTo(f.x, f.y);
+      c.quadraticCurveTo(f.x + Math.cos(ang) * L * 0.6 + sway, f.y + Math.sin(ang) * L * 0.9, f.x + Math.cos(ang) * L + sway * 1.6, f.y + Math.sin(ang) * L * 0.75 + L * 0.32);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
   }
-  c.globalAlpha = 1;
-  // 标注与手记
-  const noteP = ss(5.6, 6.8, q);
-  if (noteP > 0) {
-    c.strokeStyle = hex('#5a4632', .8 * noteP); c.lineWidth = Math.max(1, m * .0035);
-    c.beginPath(); c.moveTo(w * .17, h * .32); c.lineTo(w * .17, h * .38 + m * .02); c.lineTo(w * .30, h * .38 + m * .02); c.stroke();
-    c.fillStyle = hex('#5a4632', .85 * noteP); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.font = `500 ${(m * .028).toFixed(1)}px ${MONO}`;
-    c.fillText('雨量 320mm', w * .315, h * .385 + m * .026);
-    c.beginPath(); c.moveTo(w * .86, h * .30); c.lineTo(w * .86, h * .36 + m * .02); c.lineTo(w * .72, h * .36 + m * .02); c.stroke();
-    c.fillText('雨量 1120mm', w * .52, h * .365 + m * .026);
+  // 荒漠草丛（画完后随风摆）
+  for (const g of s.grass) {
+    const gp = ss(g.t0, g.t0 + 0.7, q);
+    if (gp <= 0) continue;
+    const sway = Math.sin(t * 1.3 + g.ph) * 9 * g.sc + Math.sin(t * 2.9 + g.ph) * 3.5;
+    c.strokeStyle = g.x < 700 ? '#9A7B4E' : '#6E8B52'; c.lineWidth = 3.6 * g.sc; c.lineCap = 'round';
+    c.globalAlpha = 0.55 * gp;
+    for (let k = -1; k <= 1; k++) {
+      c.beginPath(); c.moveTo(g.x + k * 7 * g.sc, g.y + 16 * g.sc);
+      c.quadraticCurveTo(g.x + k * 7 * g.sc + sway * 0.5, g.y - 4 * g.sc, g.x + k * 7 * g.sc + sway * (1 + k * 0.2), g.y - 22 * g.sc * gp);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+  // —— 食火鸡（森林地面，图鉴主角：黑身蓝颈，放大到醒目） ——
+  {
+    const cp3 = eOut(ss(s.cass.t0, s.cass.t0 + 0.9, q));
+    if (cp3 > 0) {
+      c.save();
+      c.translate(s.cass.x, s.cass.y);
+      c.scale(1.5, 1.5);
+      c.translate(-s.cass.x, -s.cass.y);
+      const cx3 = s.cass.x, cy3 = s.cass.y, bob = Math.sin(t * 1.1) * 3 * cp3;
+      c.strokeStyle = hex('#3A3530', 0.8 * cp3); c.lineWidth = 5; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(cx3 - 10, cy3 - 18); c.lineTo(cx3 - 13, cy3 + 34); c.moveTo(cx3 + 12, cy3 - 18); c.lineTo(cx3 + 15, cy3 + 34); c.stroke();
+      c.fillStyle = hex('#2A2A2A', 0.82 * cp3);
+      c.beginPath(); c.ellipse(cx3, cy3 - 44 + bob, 42, 34, -0.15, 0, TAU); c.fill();
+      c.strokeStyle = hex('#1A5A9A', 0.85 * cp3); c.lineWidth = 13;
+      c.beginPath(); c.moveTo(cx3 + 26, cy3 - 62 + bob); c.quadraticCurveTo(cx3 + 40, cy3 - 102 + bob, cx3 + 34, cy3 - 128 + bob); c.stroke();
+      c.fillStyle = hex('#2A2A2A', 0.85 * cp3);
+      c.beginPath(); c.arc(cx3 + 34, cy3 - 136 + bob, 13, 0, TAU); c.fill();
+      c.fillStyle = hex('#6A4A38', 0.8 * cp3);
+      c.beginPath(); c.moveTo(cx3 + 44, cy3 - 138 + bob); c.lineTo(cx3 + 62, cy3 - 132 + bob); c.lineTo(cx3 + 44, cy3 - 128 + bob); c.closePath(); c.fill();
+      c.restore();
+    }
+  }
+  // —— 斜雨 + 移动雨幕（跟着降雨一路向东） ——
+  const rainF = ss(2.5, 3.6, q);
+  if (rainF > 0) {
+    const sweepX = lerp(-300, 2220, q / 12);
+    c.lineCap = 'round';
+    for (const dr of s.rain) {
+      const fy = ((dr.y0 + (t * dr.sp) * 0.083) % 1.12) - 0.06;
+      const y = fy * 1180;
+      const x = dr.x0 * 2100 - 90 - y * 0.07;
+      const shaft = 0.5 + 0.5 * Math.exp(-Math.pow((x - sweepX) / 560, 2));
+      c.strokeStyle = hex('#A9BCCE', dr.al * shaft * rainF);
+      c.lineWidth = 2.4;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x - dr.len * 0.38, y + dr.len); c.stroke();
+    }
+  }
+  // —— 飞鸟（闭合轨迹） ——
+  const birdF = ss(3.6, 4.4, q);
+  if (birdF > 0) {
+    c.strokeStyle = hex('#4A4238', 0.55 * birdF); c.lineWidth = 3.4; c.lineCap = 'round';
+    for (const b of s.birds) {
+      const ph = t * TAU / 12 + b.ph0;
+      const bx2 = b.cx + Math.cos(ph) * b.rx, by2 = b.cy + Math.sin(ph * 2) * b.ry;
+      const flap = Math.sin(t * 3.4 + b.ph0) * 0.55;
+      const L = 17 * b.sc;
+      c.beginPath();
+      c.moveTo(bx2 - L, by2 - flap * L * 0.7);
+      c.quadraticCurveTo(bx2, by2 + L * 0.25, bx2, by2);
+      c.quadraticCurveTo(bx2, by2 + L * 0.25, bx2 + L, by2 - flap * L * 0.7);
+      c.stroke();
+    }
+  }
+  // —— 路标（地名） ——
+  for (const sg of s.signs) {
+    const p = eOut(ss(sg.t0, sg.t0 + 0.8, q));
+    if (p <= 0) continue;
+    c.strokeStyle = hex('#6A5A48', 0.8 * p); c.lineWidth = 7; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(sg.x, sg.y + 26); c.lineTo(sg.x + 3, sg.y + 150); c.stroke();
+    const bw = 122, bh = 31;
+    c.fillStyle = hex('#F3EAD8', 0.92 * p);
+    c.beginPath();
+    c.moveTo(sg.x - bw + Math.sin(sg.x) * 2, sg.y - bh);
+    c.lineTo(sg.x + bw + Math.sin(sg.x * 2) * 2, sg.y - bh + 2);
+    c.lineTo(sg.x + bw - 2, sg.y + bh);
+    c.lineTo(sg.x - bw + 1, sg.y + bh - 2);
+    c.closePath(); c.fill();
+    c.strokeStyle = hex('#6A5A48', 0.75 * p); c.lineWidth = 3; c.stroke();
+    c.fillStyle = hex('#5A4632', 0.88 * p);
+    c.font = `500 21px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    try { c.letterSpacing = '1.5px'; } catch (e) { }
+    c.fillText(sg.label, sg.x, sg.y + 1);
+    try { c.letterSpacing = '0px'; } catch (e) { }
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  }
+  // —— 手记（左→右书写 + 引线） ——
+  for (const nt of s.notes) {
+    const p = eOut(ss(nt.t0, nt.t0 + 1.0, q));
+    if (p <= 0) continue;
+    c.strokeStyle = hex('#5A4632', 0.65 * p); c.lineWidth = 2.6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(nt.x + 12, nt.y + 9);
+    c.lineTo(lerp(nt.x + 12, nt.mx, p), lerp(nt.y + 9, nt.my, p)); c.stroke();
+    if (p > 0.6) {
+      c.fillStyle = hex('#5A4632', 0.7 * p);
+      c.beginPath(); c.arc(nt.mx, nt.my, 5.5, 0, TAU); c.fill();
+    }
+    c.save();
+    c.beginPath(); c.rect(nt.x - 12, nt.y - 34, 260 * p, 62); c.clip();
+    c.fillStyle = hex('#5A4632', 0.85 * p);
+    c.font = `italic 500 27px ${MONO}`;
+    c.fillText(nt.txt, nt.x, nt.y);
+    c.restore();
+  }
+  // —— 垂直分层标注（左侧标签 + 括弧 + 长引线，纸色底衬保可读） ——
+  for (const lb of s.layerLabels) {
+    const p = eOut(ss(lb.t0, lb.t0 + 0.8, q));
+    if (p <= 0) continue;
+    c.font = `400 23px ${MONO}`;
+    try { c.letterSpacing = '1.5px'; } catch (e) { }
+    const tw2 = c.measureText(lb.txt).width;
+    c.fillStyle = hex('#EDE5D8', 0.66 * p);
+    c.fillRect(lb.x - 8, lb.y - 21, tw2 + 64, 34);
+    c.fillStyle = hex('#4A4A4A', 0.72 * p);
+    c.fillText(lb.txt, lb.x, lb.y + 4);
+    try { c.letterSpacing = '0px'; } catch (e) { }
+    // 括弧：右侧竖弧 + 指向林层的长引线
+    const bx4 = lb.x + tw2 + 26;
+    c.strokeStyle = hex('#4A4A4A', 0.5 * p); c.lineWidth = 1.8;
+    c.beginPath();
+    c.moveTo(bx4, lb.y - 30);
+    c.quadraticCurveTo(bx4 + 20, lb.y, bx4, lb.y + 30);
+    c.stroke();
+    const gp2 = clamp(p * 1.4, 0, 1);
+    c.beginPath(); c.moveTo(bx4 + 18, lb.y); c.lineTo(lerp(bx4 + 18, lb.lead, gp2), lb.y); c.stroke();
+  }
+  // —— 标题组（左上）+ 雨量计（右上） ——
+  const tp = ss(4.6, 5.5, q);
+  if (tp > 0) {
+    c.fillStyle = hex('#3A3A3A', 0.8 * tp);
+    c.font = `400 22px ${MONO}`;
+    try { c.letterSpacing = '4px'; } catch (e) { }
+    c.fillText('05 / 06', 96, 72);
+    try { c.letterSpacing = '0px'; } catch (e) { }
+    c.fillStyle = hex('#1A1A1A', 0.92 * tp);
+    c.font = `700 62px Georgia,"Noto Serif SC",serif`;
+    c.fillText('Follow the Rain', 94, 142);
+    c.fillStyle = hex('#4A4A4A', 0.8 * tp);
+    c.font = `italic 400 28px Georgia,"Noto Serif SC",serif`;
+    c.fillText('rainforest — the green edge · from the red centre to the coast', 96, 186);
+    c.fillStyle = hex('#4A4A4A', 0.62 * tp);
+    c.font = `400 24px ${SANS}`;
+    c.fillText('跟着降雨 · 从红色腹地到绿色海岸', 96, 226);
+    // 右上：雨量计
+    c.textAlign = 'right';
+    c.fillStyle = hex('#3A3A3A', 0.8 * tp);
+    c.font = `400 20px ${MONO}`;
+    try { c.letterSpacing = '3px'; } catch (e) { }
+    c.fillText('ANNUAL RAINFALL', 1824, 74);
+    try { c.letterSpacing = '0px'; } catch (e) { }
+    c.fillStyle = hex('#1A1A1A', 0.92 * tp);
+    c.font = `700 54px Georgia,"Noto Serif SC",serif`;
+    c.fillText('≈ 2,900 mm', 1824, 136);
+    c.strokeStyle = hex('#6A6A6A', 0.75 * tp); c.lineWidth = 2;
+    c.beginPath(); c.moveTo(1500, 168); c.lineTo(1824, 168); c.stroke();
+    c.fillStyle = hex('#3A3A3A', 0.75 * tp);
+    c.font = `400 16px ${MONO}`; c.textAlign = 'center';
+    const ticks = ['250', '500', '1k', '2k', '4k'];
+    for (let i = 0; i < 5; i++) {
+      const tx = 1500 + i * 81;
+      c.strokeStyle = hex('#6A6A6A', 0.75 * tp); c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(tx, 161); c.lineTo(tx, 175); c.stroke();
+      c.fillText(ticks[i], tx, 196);
+    }
+    // 小水滴
+    c.fillStyle = hex('#4A8AC0', 0.85 * tp);
+    c.beginPath();
+    c.moveTo(1842, 152);
+    c.quadraticCurveTo(1856, 170, 1842, 180);
+    c.quadraticCurveTo(1828, 170, 1842, 152);
+    c.fill();
+    c.textAlign = 'left';
+  }
+  // —— 底部题注 ——
+  const cp2 = ss(5.4, 6.2, q);
+  if (cp2 > 0) {
     c.textAlign = 'center';
-    c.font = `italic 400 ${(m * .045).toFixed(1)}px Georgia,"Noto Serif SC",serif`;
-    c.fillText('从腹地到海岸', w * .5, h * .9);
+    c.fillStyle = hex('#6A6252', 0.42 * cp2);
+    c.font = `italic 400 30px Georgia,"Noto Serif SC",serif`;
+    c.fillText('一镜到底 · 雨从红色腹地一路下到绿色海岸', 960, 1032);
+    c.textAlign = 'left';
   }
-  // 雾带抹回纸白（循环收尾）
-  const mist = ss(8.6, 10, q);
+  // —— 雾带抹回纸白（循环收尾） ——
+  const mist = ss(9.8, 12, q);
   if (mist > 0) {
-    const my = lerp(h * 1.15, -h * .15, mist);
-    c.fillStyle = hex('#f6ecd8', .92);
-    c.beginPath(); c.moveTo(-w * .05, h * 1.2);
-    for (let k = 0; k <= 14; k++) c.lineTo(-w * .05 + k * (w * 1.1 / 14), my + Math.sin(k * 1.1 + t) * m * .03);
-    c.lineTo(w * 1.05, h * 1.2); c.closePath(); c.fill();
+    const my = lerp(1190, -170, mist);
+    c.fillStyle = hex('#EDE5D8', 0.97);
+    c.beginPath();
+    c.moveTo(-80, 1220);
+    for (let k = 0; k <= 16; k++) c.lineTo(-80 + k * (2080 / 16), my + Math.sin(k * 1.15 + t * 0.9) * 34 + Math.sin(k * 2.7 + t * 0.6) * 15);
+    c.lineTo(2080, 1220);
+    c.closePath(); c.fill();
   }
+  c.restore();
 };
 
 
